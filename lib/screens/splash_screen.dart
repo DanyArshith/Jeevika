@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/business_provider.dart';
+import '../providers/jeevika_providers.dart';
 import '../theme/app_theme.dart';
-import 'login_screen.dart';
+import 'auth_screen.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -54,32 +54,28 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (mounted) {
       try {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
+        final authProvider = Provider.of<JeevikaAuthProvider>(context, listen: false);
 
-        final targetScreen = authProvider.isAuthenticated
+        final targetScreen = authProvider.isAuthenticated && authProvider.jeevikaUser != null
             ? const HomeScreen()
-            : const LoginScreen();
+            : const AuthScreen();
 
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) =>
-                targetScreen,
-            transitionsBuilder:
-                (context, animation, secondaryAnimation, child) {
-                  return FadeTransition(opacity: animation, child: child);
-                },
+            pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(opacity: animation, child: child);
+            },
             transitionDuration: const Duration(milliseconds: 400),
           ),
         );
       } catch (e) {
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) =>
-                const LoginScreen(),
-            transitionsBuilder:
-                (context, animation, secondaryAnimation, child) {
-                  return FadeTransition(opacity: animation, child: child);
-                },
+            pageBuilder: (context, animation, secondaryAnimation) => const AuthScreen(),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(opacity: animation, child: child);
+            },
             transitionDuration: const Duration(milliseconds: 400),
           ),
         );
@@ -113,7 +109,6 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Logo
                       Container(
                         width: isWide ? 100 : 80,
                         height: isWide ? 100 : 80,
@@ -135,18 +130,15 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ],
                         ),
-                        child: Icon(
-                          Icons.business_center_rounded,
-                          size: isWide ? 48 : 40,
-                          color: Colors.white,
+                        child: const Icon(
+                          Icons.work_outline,
+                          size: 48,
+                          color: AppTheme.onPrimaryColor,
                         ),
                       ),
-
                       SizedBox(height: isWide ? 32 : 28),
-
-                      // App Name
                       Text(
-                        'LocalConnect',
+                        'Jeevika',
                         style: TextStyle(
                           fontSize: isWide ? 36 : 32,
                           fontWeight: FontWeight.bold,
@@ -154,27 +146,21 @@ class _SplashScreenState extends State<SplashScreen>
                           letterSpacing: -0.5,
                         ),
                       ),
-
                       const SizedBox(height: 8),
-
-                      // Tagline
                       Text(
-                        'Connect with Local Businesses',
+                        'Bridging Workers and Employers Efficiently',
                         style: TextStyle(
                           fontSize: isWide ? 16 : 14,
                           color: AppTheme.grey600,
                           fontWeight: FontWeight.w400,
                         ),
                       ),
-
                       SizedBox(height: isWide ? 60 : 50),
-
-                      // Loading Indicator
                       SizedBox(
                         width: 28,
                         height: 28,
                         child: CircularProgressIndicator(
-                          valueColor: AlwaysStoppedAnimation<Color>(
+                          valueColor: const AlwaysStoppedAnimation<Color>(
                             AppTheme.primaryColor,
                           ),
                           strokeWidth: 2.5,

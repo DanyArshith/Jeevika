@@ -1,11 +1,11 @@
 {
-    "name": "connect",
-    "short_name": "connect",
+    "name": "Jeevika",
+    "short_name": "Jeevika",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#ffffff",
+    "theme_color": "#6750A4",
+    "description": "Bridging Workers and Employers Efficiently",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

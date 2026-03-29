@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/business_provider.dart';
-import '../models/business_model.dart';
+import '../providers/jeevika_providers.dart';
 import '../theme/app_theme.dart';
-import '../widgets/business_card.dart';
-import '../widgets/custom_button.dart' as widgets;
-import 'business_details_screen.dart';
-import 'add_business_screen.dart';
-import 'favorites_screen.dart';
+import '../models/jeevika_models.dart';
+import '../widgets/job_card.dart';
+import '../services/location_service.dart';
+import '../services/jeevika_firebase_service.dart';
+import 'job_details_screen.dart';
+import 'post_job_screen.dart';
+import 'applications_screen.dart';
+import 'applicants_list_screen.dart';
 import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -18,10 +20,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _searchController = TextEditingController();
   int _selectedIndex = 0;
   final _scrollController = ScrollController();
-  bool _isSearchExpanded = false;
 
   @override
   void initState() {
@@ -33,66 +33,38 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _loadData() {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final businessProvider = Provider.of<BusinessProvider>(
-      context,
-      listen: false,
-    );
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    final authProvider = Provider.of<JeevikaAuthProvider>(context, listen: false);
+    final jobProvider = Provider.of<JobProvider>(context, listen: false);
 
-    // Load businesses
-    businessProvider.loadBusinesses();
+    if (authProvider.isAuthenticated && authProvider.jeevikaUser != null) {
+      // Get user location and load jobs
+      _updateLocationAndLoadJobs();
 
-    // Load user data if authenticated
-    if (authProvider.isAuthenticated && authProvider.user != null) {
-      userProvider.loadUserData(authProvider.user!.uid);
-
-      // Load favorites after user data is loaded
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (userProvider.currentUser != null) {
-          businessProvider.loadFavoriteBusinesses(
-            userProvider.currentUser!.favorites,
-          );
-        }
-      });
+      // Load employer jobs if user is employer
+      if (authProvider.jeevikaUser!.role == 'employer') {
+        jobProvider.loadEmployerJobs(authProvider.user!.uid);
+      }
+    } else {
+      jobProvider.loadJobs();
     }
   }
 
-  void _onSearchChanged(String query) {
-    final businessProvider = Provider.of<BusinessProvider>(
-      context,
-      listen: false,
-    );
-    businessProvider.setSearchQuery(query);
-    setState(() {
-      _isSearchExpanded = query.isNotEmpty;
-    });
-  }
-
-  void _onCategorySelected(String category) {
-    final businessProvider = Provider.of<BusinessProvider>(
-      context,
-      listen: false,
-    );
-    businessProvider.setCategory(category);
-  }
-
-  void _clearFilters() {
-    final businessProvider = Provider.of<BusinessProvider>(
-      context,
-      listen: false,
-    );
-    businessProvider.clearFilters();
-    _searchController.clear();
-    setState(() {
-      _isSearchExpanded = false;
-    });
+  Future<void> _updateLocationAndLoadJobs() async {
+    final jobProvider = Provider.of<JobProvider>(context, listen: false);
+    final position = await LocationService.getCurrentLocation();
+    
+    if (position != null) {
+      jobProvider.setLocation(
+        LocationService.positionToGeoPoint(position),
+      );
+    }
+    
+    jobProvider.loadJobs();
   }
 
   @override
@@ -101,37 +73,46 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: AppTheme.backgroundColor,
       body: IndexedStack(
         index: _selectedIndex,
-        children: [_buildHomeTab(), _buildFavoritesTab(), _buildProfileTab()],
+        children: [
+          _buildJobsTab(),
+          if (Provider.of<JeevikaAuthProvider>(context, listen: false)
+                  .jeevikaUser
+                  ?.role ==
+              'worker')
+            _buildApplicationsTab()
+          else
+            _buildMyJobsTab(),
+          _buildProfileTab(),
+        ],
       ),
       bottomNavigationBar: _buildBottomNav(),
-      floatingActionButton: _selectedIndex == 0
-          ? Consumer2<AuthProvider, UserProvider>(
-              builder: (context, authProvider, userProvider, child) {
-                if (authProvider.isAuthenticated) {
-                  return FloatingActionButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const AddBusinessScreen(),
-                        ),
-                      );
-                    },
-                    backgroundColor: AppTheme.primaryColor,
-                    elevation: 4,
-                    child: const Icon(Icons.add, color: Colors.white),
-                  );
-                }
-                return const SizedBox.shrink();
+      floatingActionButton: _selectedIndex == 0 &&
+              Provider.of<JeevikaAuthProvider>(context, listen: false)
+                      .jeevikaUser
+                      ?.role ==
+                  'employer'
+          ? FloatingActionButton(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => const PostJobScreen(),
+                  ),
+                );
               },
+              backgroundColor: AppTheme.primaryColor,
+              child: const Icon(Icons.add, color: AppTheme.onPrimaryColor),
             )
           : null,
     );
   }
 
   Widget _buildBottomNav() {
+    final authProvider = Provider.of<JeevikaAuthProvider>(context);
+    final isWorker = authProvider.jeevikaUser?.role == 'worker';
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surfaceColor,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -149,13 +130,16 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildNavItem(
                 icon: Icons.home_outlined,
                 selectedIcon: Icons.home,
-                label: 'Home',
+                label: 'Jobs',
                 index: 0,
               ),
               _buildNavItem(
-                icon: Icons.favorite_outline,
-                selectedIcon: Icons.favorite,
-                label: 'Favorites',
+                icon: isWorker
+                    ? Icons.work_outline
+                    : Icons.business_center_outlined,
+                selectedIcon:
+                    isWorker ? Icons.work : Icons.business_center,
+                label: isWorker ? 'Applications' : 'My Jobs',
                 index: 1,
               ),
               _buildNavItem(
@@ -194,7 +178,8 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Icon(
               isSelected ? selectedIcon : icon,
-              color: isSelected ? AppTheme.primaryColor : AppTheme.grey600,
+              color:
+                  isSelected ? AppTheme.primaryColor : AppTheme.grey600,
               size: 24,
             ),
             const SizedBox(height: 4),
@@ -203,7 +188,8 @@ class _HomeScreenState extends State<HomeScreen> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? AppTheme.primaryColor : AppTheme.grey600,
+                color:
+                    isSelected ? AppTheme.primaryColor : AppTheme.grey600,
               ),
             ),
           ],
@@ -212,330 +198,355 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHomeTab() {
-    return RefreshIndicator(
-      onRefresh: () async {
-        _loadData();
-      },
-      color: AppTheme.primaryColor,
-      child: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          // App Bar
-          SliverAppBar(
-            expandedHeight: 100,
-            floating: true,
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            flexibleSpace: FlexibleSpaceBar(
-              titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
-              title: Text(
-                'Discover',
-                style: TextStyle(
-                  color: AppTheme.grey900,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.5,
-                ),
-              ),
-            ),
-          ),
-
-          // Search Bar
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.grey100,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _isSearchExpanded
-                        ? AppTheme.primaryColor.withOpacity(0.3)
-                        : Colors.transparent,
-                  ),
-                ),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: _onSearchChanged,
-                  style: const TextStyle(fontSize: 15),
-                  decoration: InputDecoration(
-                    hintText: 'Search businesses...',
-                    hintStyle: TextStyle(color: AppTheme.grey600, fontSize: 15),
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: AppTheme.grey600,
-                      size: 22,
-                    ),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              _onSearchChanged('');
-                            },
-                            icon: Icon(
-                              Icons.close,
-                              color: AppTheme.grey600,
-                              size: 20,
-                            ),
-                          )
-                        : null,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
+  Widget _buildJobsTab() {
+    return Consumer2<JobProvider, JeevikaAuthProvider>(
+      builder: (context, jobProvider, authProvider, child) {
+        return RefreshIndicator(
+          onRefresh: () async {
+            await _updateLocationAndLoadJobs();
+          },
+          child: CustomScrollView(
+            controller: _scrollController,
+            slivers: [
+              SliverAppBar(
+                expandedHeight: 100,
+                floating: true,
+                pinned: true,
+                backgroundColor: AppTheme.surfaceColor,
+                elevation: 0,
+                flexibleSpace: FlexibleSpaceBar(
+                  titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
+                  title: Text(
+                    'Discover Jobs',
+                    style: TextStyle(
+                      color: AppTheme.grey900,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: -0.5,
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-
-          // Categories
-          SliverToBoxAdapter(
-            child: Consumer<BusinessProvider>(
-              builder: (context, businessProvider, child) {
-                return SizedBox(
-                  height: 44,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    itemCount: BusinessCategory.categories.length,
-                    itemBuilder: (context, index) {
-                      final category = BusinessCategory.categories[index];
-                      final isSelected =
-                          businessProvider.selectedCategory == category;
-
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: _buildCategoryChip(
-                          category: category,
-                          isSelected: isSelected,
-                          onTap: () => _onCategorySelected(category),
-                        ),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SliverToBoxAdapter(child: SizedBox(height: 20)),
-
-          // Filter Clear Button
-          SliverToBoxAdapter(
-            child: Consumer<BusinessProvider>(
-              builder: (context, businessProvider, child) {
-                final hasFilters =
-                    businessProvider.selectedCategory.isNotEmpty ||
-                    businessProvider.selectedLocation.isNotEmpty ||
-                    businessProvider.searchQuery.isNotEmpty;
-
-                if (!hasFilters) return const SizedBox.shrink();
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryColor.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.filter_list,
-                              size: 16,
-                              color: AppTheme.primaryColor,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Filters active',
-                              style: TextStyle(
-                                color: AppTheme.primaryColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: _clearFilters,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          'Clear all',
-                          style: TextStyle(
-                            color: AppTheme.grey600,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
-          // Businesses List
-          Consumer<BusinessProvider>(
-            builder: (context, businessProvider, child) {
-              if (businessProvider.isLoading) {
-                return const SliverFillRemaining(
-                  child: widgets.LoadingWidget(
-                    message: 'Loading businesses...',
-                  ),
-                );
-              }
-
-              if (businessProvider.errorMessage != null) {
-                return SliverFillRemaining(
-                  child: widgets.AppErrorWidget(
-                    message: businessProvider.errorMessage!,
-                    onRetry: () => businessProvider.loadBusinesses(),
-                  ),
-                );
-              }
-
-              if (businessProvider.businesses.isEmpty) {
-                return SliverFillRemaining(
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: _buildFilters(jobProvider),
+                ),
+              ),
+              if (jobProvider.isLoading)
+                const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (jobProvider.errorMessage != null)
+                SliverFillRemaining(
                   child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(40),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              color: AppTheme.grey100,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.business_outlined,
-                              size: 40,
-                              color: AppTheme.grey400,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            'No businesses found',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.grey900,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Try adjusting your search or filters',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: AppTheme.grey600,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          jobProvider.errorMessage!,
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () => jobProvider.loadJobs(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              }
-
-              return SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final business = businessProvider.businesses[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: BusinessCard(
-                        business: business,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  BusinessDetailsScreen(business: business),
-                            ),
+                )
+              else if (jobProvider.jobs.isEmpty)
+                SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.work_off_outlined,
+                          size: 64,
+                          color: AppTheme.grey400,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'No jobs found',
+                          style: AppTextStyles.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Try adjusting your filters',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: AppTheme.grey600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final job = jobProvider.jobs[index];
+                        double? distance;
+                        if (authProvider.jeevikaUser?.location != null &&
+                            job.location != null) {
+                          distance = LocationService.calculateDistance(
+                            authProvider.jeevikaUser!.location!,
+                            job.location!,
                           );
-                        },
+                        }
+                        return JobCard(
+                          job: job,
+                          distance: distance,
+                          showApplicantsButton: false, // Hide on discover page
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    JobDetailsScreen(job: job),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                      childCount: jobProvider.jobs.length,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFilters(JobProvider jobProvider) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 44,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: JobCategory.categories.length,
+            itemBuilder: (context, index) {
+              final category = JobCategory.categories[index];
+              final isSelected = jobProvider.selectedCategory == category;
+
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: InkWell(
+                  onTap: () => jobProvider.setCategory(
+                    isSelected ? '' : category,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color:
+                          isSelected ? AppTheme.primaryColor : AppTheme.surfaceColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppTheme.primaryColor
+                            : AppTheme.grey300,
+                        width: 1,
                       ),
-                    );
-                  }, childCount: businessProvider.businesses.length),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          JobCategory.categoryIcons[category] ?? '💼',
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          category,
+                          style: TextStyle(
+                            color: isSelected
+                                ? AppTheme.onPrimaryColor
+                                : AppTheme.grey700,
+                            fontSize: 14,
+                            fontWeight:
+                                isSelected ? FontWeight.w600 : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildCategoryChip({
-    required String category,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryColor : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? AppTheme.primaryColor : AppTheme.grey300,
-            width: 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: AppTheme.primaryColor.withOpacity(0.3),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+  Widget _buildApplicationsTab() {
+    return const ApplicationsScreen();
+  }
+
+  Widget _buildMyJobsTab() {
+    return Consumer<JobProvider>(
+      builder: (context, jobProvider, child) {
+        return CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              expandedHeight: 100,
+              floating: true,
+              pinned: true,
+              backgroundColor: AppTheme.surfaceColor,
+              elevation: 0,
+              flexibleSpace: FlexibleSpaceBar(
+                titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
+                title: Text(
+                  'My Jobs',
+                  style: TextStyle(
+                    color: AppTheme.grey900,
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.5,
                   ),
-                ]
-              : null,
-        ),
-        child: Text(
-          category,
-          style: TextStyle(
-            color: isSelected ? Colors.white : AppTheme.grey700,
-            fontSize: 14,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-          ),
-        ),
-      ),
+                ),
+              ),
+            ),
+            if (jobProvider.employerJobs.isEmpty && !jobProvider.isLoading)
+              SliverFillRemaining(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.business_center_outlined,
+                        size: 64,
+                        color: AppTheme.grey400,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'You have not posted any jobs yet',
+                        style: AppTextStyles.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Tap the + button to post your first job',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppTheme.grey600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.all(20),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final job = jobProvider.employerJobs[index];
+                      return MyJobCard(job: job);
+                    },
+                    childCount: jobProvider.employerJobs.length,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
-  }
-
-  Widget _buildFavoritesTab() {
-    return const FavoritesScreen();
   }
 
   Widget _buildProfileTab() {
     return const ProfileScreen();
+  }
+}
+
+class MyJobCard extends StatefulWidget {
+  final Job job;
+
+  const MyJobCard({super.key, required this.job});
+
+  @override
+  State<MyJobCard> createState() => _MyJobCardState();
+}
+
+class _MyJobCardState extends State<MyJobCard> {
+  Stream<int>? _applicantCountStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _applicantCountStream = JeevikaFirebaseService.jobApplicationsStream(widget.job.jobId)
+        .map((applications) => applications.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: _applicantCountStream,
+      builder: (context, snapshot) {
+        final applicantCount = snapshot.data ?? 0;
+        return Card(
+          margin: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            children: [
+              JobCard(
+                job: widget.job,
+                showApplicantsButton: false, // Show on My Jobs page
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => JobDetailsScreen(job: widget.job),
+                    ),
+                  );
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.people_outline,
+                      size: 18,
+                      color: AppTheme.primaryColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$applicantCount ${applicantCount == 1 ? 'applicant' : 'applicants'}',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppTheme.primaryColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                ApplicantsListScreen(job: widget.job),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.arrow_forward, size: 18),
+                      label: const Text('View Applicants'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primaryColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

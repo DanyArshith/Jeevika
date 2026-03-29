@@ -130,7 +130,7 @@ class _BusinessDetailsScreenState extends State<BusinessDetailsScreen> {
                   // Show favorite button for other users
                   if (authProvider.isAuthenticated &&
                       authProvider.user != null &&
-                      widget.business.ownerId != authProvider.user!.uid)
+                      widget.business.ownerId != authProvider.user!.uid) {
                     return Container(
                       margin: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
@@ -164,6 +164,7 @@ class _BusinessDetailsScreenState extends State<BusinessDetailsScreen> {
                         },
                       ),
                     );
+                  }
                   return const SizedBox.shrink();
                 },
               ),

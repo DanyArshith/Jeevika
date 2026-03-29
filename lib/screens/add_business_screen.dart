@@ -453,7 +453,7 @@ class _AddBusinessScreenState extends State<AddBusinessScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DropdownButtonFormField<String>(
-          value: _selectedCategory.isEmpty ? null : _selectedCategory,
+          initialValue: _selectedCategory.isEmpty ? null : _selectedCategory,
           decoration: InputDecoration(
             labelText: 'Category',
             hintText: 'Select a category',

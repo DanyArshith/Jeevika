@@ -267,7 +267,7 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         const SizedBox(height: 16),
         Text(
-          'LocalConnect',
+          'Jeevika',
           style: TextStyle(
             fontSize: isWide ? 28 : 24,
             fontWeight: FontWeight.bold,
@@ -277,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         const SizedBox(height: 6),
         Text(
-          'Connect with Local Businesses',
+          'Bridging workers and employers',
           style: TextStyle(
             fontSize: isWide ? 15 : 13,
             color: AppTheme.grey600,

@@ -3,20 +3,20 @@
     "platforms": {
       "android": {
         "default": {
-          "projectId": "connect-9b9e2",
-          "appId": "1:1086139178315:android:d9e1829ee9760a6213dcce",
+          "projectId": "jeevika-b9708",
+          "appId": "1:443545017099:android:2811241632221a61bfa00e",
           "fileOutput": "android/app/google-services.json"
         }
       },
       "dart": {
         "lib/firebase_options.dart": {
-          "projectId": "connect-9b9e2",
+          "projectId": "jeevika-b9708",
           "configurations": {
-            "android": "1:1086139178315:android:d9e1829ee9760a6213dcce",
-            "ios": "1:1086139178315:ios:50621db99974c2b713dcce",
-            "macos": "1:1086139178315:ios:50621db99974c2b713dcce",
-            "web": "1:1086139178315:web:c26af7b154d766ad13dcce",
-            "windows": "1:1086139178315:web:83b5ba74ecc3382013dcce"
+            "android": "1:443545017099:android:2811241632221a61bfa00e",
+            "ios": "1:443545017099:ios:b8d13377da204937bfa00e",
+            "macos": "1:443545017099:ios:b8d13377da204937bfa00e",
+            "web": "1:443545017099:web:d5443fdb001958abbfa00e",
+            "windows": "1:443545017099:web:f1532316df89143dbfa00e"
           }
         }
       }

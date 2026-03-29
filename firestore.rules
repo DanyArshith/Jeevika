@@ -1,0 +1,148 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check if user is the owner
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Users Collection
+    match /users/{userId} {
+      // Users can read their own data
+      // Also allow authenticated users to read other users' profiles (for viewing worker/employer profiles)
+      allow read: if isAuthenticated();
+      
+      // Users can create their own user document
+      allow create: if isAuthenticated() 
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll(['name', 'role', 'createdAt'])
+        && request.resource.data.role is string
+        && request.resource.data.role in ['worker', 'employer'];
+      
+      // Users can update their own data
+      allow update: if isAuthenticated() && request.auth.uid == userId;
+      
+      // Users cannot delete their profile
+      allow delete: if false;
+    }
+    
+    // Jobs Collection
+    match /jobs/{jobId} {
+      // Anyone authenticated can read active jobs
+      allow read: if isAuthenticated();
+      
+      // Only authenticated users can create jobs
+      allow create: if isAuthenticated() 
+        && request.resource.data.employerId == request.auth.uid
+        && request.resource.data.keys().hasAll(['title', 'category', 'description', 'wagePerDay', 'workersNeeded', 'status', 'createdAt'])
+        && request.resource.data.status == 'open';
+      
+      // Only job owner (employer) can update their jobs
+      allow update: if isAuthenticated() 
+        && resource.data.employerId == request.auth.uid;
+      
+      // Only job owner can delete their jobs
+      allow delete: if isAuthenticated() 
+        && resource.data.employerId == request.auth.uid;
+    }
+    
+    // Applications Collection
+    match /applications/{applicationId} {
+      // Workers can read their own applications
+      // Employers can read applications for their jobs
+      allow read: if isAuthenticated() && (
+        resource.data.workerId == request.auth.uid ||
+        exists(/databases/$(database)/documents/jobs/$(resource.data.jobId)) &&
+        get(/databases/$(database)/documents/jobs/$(resource.data.jobId)).data.employerId == request.auth.uid
+      );
+      
+      // Workers can create applications for themselves
+      allow create: if isAuthenticated() 
+        && request.resource.data.workerId == request.auth.uid
+        && request.resource.data.keys().hasAll(['jobId', 'workerId', 'employerId', 'status', 'timestamp', 'workerName', 'workerPhone'])
+        && request.resource.data.status == 'pending';
+      
+      // Employers can update application status for their jobs
+      allow update: if isAuthenticated() && (
+        // Employer can update status for applications to their jobs
+        (exists(/databases/$(database)/documents/jobs/$(resource.data.jobId)) &&
+         get(/databases/$(database)/documents/jobs/$(resource.data.jobId)).data.employerId == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+      );
+      
+      // Only workers can delete their own applications (before acceptance)
+      allow delete: if isAuthenticated() 
+        && resource.data.workerId == request.auth.uid
+        && resource.data.status == 'pending';
+    }
+    
+    // Feedbacks Collection (for worker ratings)
+    match /feedbacks/{feedbackId} {
+      // Anyone authenticated can read feedback
+      allow read: if isAuthenticated();
+      
+      // Only employers can create feedback for workers
+      allow create: if isAuthenticated() 
+        && request.resource.data.employerId == request.auth.uid
+        && request.resource.data.keys().hasAll(['workerId', 'employerId', 'rating', 'comment', 'timestamp'])
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1.0
+        && request.resource.data.rating <= 5.0;
+      
+      // Users can only update their own feedback
+      allow update: if isAuthenticated() 
+        && resource.data.employerId == request.auth.uid;
+      
+      // Users can delete their own feedback
+      allow delete: if isAuthenticated() 
+        && resource.data.employerId == request.auth.uid;
+    }
+    
+    // Feedback Collection (backward compatibility - job feedbacks)
+    match /feedback/{feedbackId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() 
+        && request.resource.data.fromUserId == request.auth.uid
+        && request.resource.data.keys().hasAll(['jobId', 'toUserId', 'rating', 'comment', 'createdAt'])
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1.0
+        && request.resource.data.rating <= 5.0;
+      allow update: if isAuthenticated() 
+        && resource.data.fromUserId == request.auth.uid;
+      allow delete: if isAuthenticated() 
+        && resource.data.fromUserId == request.auth.uid;
+    }
+    
+    // Notifications Collection
+    match /notifications/{notificationId} {
+      // Users can only read their own notifications
+      allow read: if isAuthenticated() 
+        && resource.data.receiverId == request.auth.uid;
+      
+      // System/other users can create notifications for receivers
+      allow create: if isAuthenticated() 
+        && request.resource.data.keys().hasAll(['receiverId', 'title', 'message', 'timestamp'])
+        && request.resource.data.timestamp is timestamp;
+      
+      // Users can update their own notifications (to mark as read)
+      allow update: if isAuthenticated() 
+        && resource.data.receiverId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      
+      // Users can delete their own notifications
+      allow delete: if isAuthenticated() 
+        && resource.data.receiverId == request.auth.uid;
+    }
+    
+    // Deny all other access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
